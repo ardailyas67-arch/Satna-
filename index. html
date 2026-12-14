@@ -1,5 +1,272 @@
 <!DOCTYPE html>
+<html lang="tr"><!DOCTYPE html>
 <html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satranç Oyunu</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body {
+            background-color: #1e272e;
+            color: #f5f6fa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 15px;
+        }
+        h1 { margin-bottom: 10px; font-size: 24px; color: #fbc531; }
+        .ust-panel {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            margin-bottom: 15px;
+            background: #2f3640;
+            padding: 10px 20px;
+            border-radius: 8px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        select, button {
+            padding: 8px 14px;
+            font-size: 14px;
+            border-radius: 5px;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        select { background: #dcdde1; color: #2f3640; }
+        button { background: #44bd32; color: white; transition: 0.2s; }
+        button:hover { background: #4cd137; }
+        #durum { font-weight: bold; color: #00a8ff; min-width: 180px; text-align: center; }
+        
+        /* Satranç Tahtası */
+        #tahta {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            width: 440px;
+            height: 440px;
+            max-width: 92vw;
+            max-height: 92vw;
+            border: 5px solid #353b48;
+            border-radius: 4px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            user-select: none;
+        }
+        .kare {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(28px, 7vw, 44px);
+            cursor: pointer;
+            position: relative;
+        }
+        .acik { background-color: #f0d9b5; }
+        .koyu { background-color: #b58863; }
+        .secili { background-color: #f6e58d !important; }
+        .son-hamle { background-color: rgba(186, 202, 68, 0.7) !important; }
+        .sah-tehdit { background-color: #eb4d4b !important; }
+        
+        /* Oynanabilir Hamle Noktası */
+        .hedef::after {
+            content: '';
+            width: 28%;
+            height: 28%;
+            background: rgba(0, 0, 0, 0.25);
+            border-radius: 50%;
+            position: absolute;
+        }
+        .beyaz-tas { color: #ffffff; text-shadow: 0 2px 3px rgba(0,0,0,0.8); }
+        .siyah-tas { color: #1e272e; text-shadow: 0 1px 1px rgba(255,255,255,0.4); }
+    </style>
+</head>
+<body>
+
+    <h1>♟️ Satranç Oyunu</h1>
+    
+    <div class="ust-panel">
+        <select id="mod">
+            <option value="bot">Bota Karşı (Tek Kişilik)</option>
+            <option value="2p">İki Kişilik (Aynı Cihaz)</option>
+        </select>
+        <select id="zorluk">
+            <option value="1">Kolay</option>
+            <option value="2" selected>Orta</option>
+            <option value="3">Zor</option>
+        </select>
+        <button onclick="oyunuBaslat()">Yeni Oyun</button>
+        <div id="durum">Sıra: Beyaz</div>
+    </div>
+
+    <div id="tahta"></div>
+
+    <script>
+        // Taş Sembolleri ve Puanları
+        const SEMBOLLER = {
+            'P': '♙', 'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔',
+            'p': '♟', 'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚'
+        };
+        const PUANLAR = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+        let tahta = [];
+        let sira = 'w'; // 'w': Beyaz, 'b': Siyah
+        let seciliKare = null;
+        let gecerliHamleler = [];
+        let sonHamle = null;
+        let oyunBitti = false;
+
+        function oyunuBaslat() {
+            const baslangic = [
+                ['r','n','b','q','k','b','n','r'],
+                ['p','p','p','p','p','p','p','p'],
+                ['','','','','','','',''],
+                ['','','','','','','',''],
+                ['','','','','','','',''],
+                ['','','','','','','',''],
+                ['P','P','P','P','P','P','P','P'],
+                ['R','N','B','Q','K','B','N','R']
+            ];
+            tahta = baslangic.map(satir => [...satir]);
+            sira = 'w';
+            seciliKare = null;
+            gecerliHamleler = [];
+            sonHamle = null;
+            oyunBitti = false;
+            durumuGuncelle();
+            tahtayiCiz();
+        }
+
+        function tasRengi(tas) {
+            if (!tas) return null;
+            return tas === tas.toUpperCase() ? 'w' : 'b';
+        }
+
+        // Tahtayı Ekrana Çizme
+        function tahtayiCiz() {
+            const tahtaDiv = document.getElementById('tahta');
+            tahtaDiv.innerHTML = '';
+            const sahKaresi = sahCekildiMi(tahta, sira) ? kraliBul(tahta, sira) : null;
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const kare = document.createElement('div');
+                    kare.className = 'kare ' + ((r + c) % 2 === 0 ? 'acik' : 'koyu');
+
+                    if (seciliKare && seciliKare.r === r && seciliKare.c === c) kare.classList.add('secili');
+                    if (sonHamle && ((sonHamle.fr === r && sonHamle.fc === c) || (sonHamle.tr === r && sonHamle.tc === c))) {
+                        kare.classList.add('son-hamle');
+                    }
+                    if (sahKaresi && sahKaresi.r === r && sahKaresi.c === c) kare.classList.add('sah-tehdit');
+                    if (gecerliHamleler.some(h => h.tr === r && h.tc === c)) kare.classList.add('hedef');
+
+                    const tas = tahta[r][c];
+                    if (tas) {
+                        const span = document.createElement('span');
+                        span.textContent = SEMBOLLER[tas];
+                        span.className = tasRengi(tas) === 'w' ? 'beyaz-tas' : 'siyah-tas';
+                        kare.appendChild(span);
+                    }
+
+                    kare.onclick = () => kareyeTiklandi(r, c);
+                    tahtaDiv.appendChild(kare);
+                }
+            }
+        }
+
+        function kareyeTiklandi(r, c) {
+            if (oyunBitti) return;
+            const mod = document.getElementById('mod').value;
+            if (mod === 'bot' && sira === 'b') return;
+
+            const tiklananTas = tahta[r][c];
+
+            // Seçili taş varsa ve geçerli hedefe tıklandıysa hamle yap
+            const hamle = gecerliHamleler.find(h => h.tr === r && h.tc === c);
+            if (hamle) {
+                hamleUygula(tahta, hamle);
+                sonHamle = hamle;
+                seciliKare = null;
+                gecerliHamleler = [];
+                sira = sira === 'w' ? 'b' : 'w';
+                tahtayiCiz();
+                durumuGuncelle();
+
+                if (!oyunBitti && mod === 'bot' && sira === 'b') {
+                    document.getElementById('durum').textContent = 'Bot düşünüyor...';
+                    setTimeout(botOyna, 100);
+                }
+                return;
+            }
+
+            // Kendi taşını seçme
+            if (tasRengi(tiklananTas) === sira) {
+                seciliKare = { r, c };
+                gecerliHamleler = tumGecerliHamleler(tahta, sira).filter(h => h.fr === r && h.fc === c);
+            } else {
+                seciliKare = null;
+                gecerliHamleler = [];
+            }
+            tahtayiCiz();
+        }
+
+        function hamleUygula(t, h) {
+            const tas = t[h.fr][h.fc];
+            t[h.tr][h.tc] = tas;
+            t[h.fr][h.fc] = '';
+            // Piyon Terfisi (Otomatik Vezir)
+            if (tas === 'P' && h.tr === 0) t[h.tr][h.tc] = 'Q';
+            if (tas === 'p' && h.tr === 7) t[h.tr][h.tc] = 'q';
+        }
+
+        function tahtaKopyala(t) {
+            return t.map(satir => [...satir]);
+        }
+
+        function kraliBul(t, renk) {
+            const kral = renk === 'w' ? 'K' : 'k';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (t[r][c] === kral) return { r, c };
+                }
+            }
+            return null;
+        }
+
+        // Hamle Üretici (Kural Motoru)
+        function hamleleriGetir(t, renk) {
+            let hamleler = [];
+            const yon = renk === 'w' ? -1 : 1;
+            const baslangicSatiri = renk === 'w' ? 6 : 1;
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const tas = t[r][c];
+                    if (tasRengi(tas) !== renk) continue;
+                    const tip = tas.toLowerCase();
+
+                    if (tip === 'p') {
+                        // İleri 1
+                        if (r + yon >= 0 && r + yon < 8 && !t[r + yon][c]) {
+                            hamleler.push({ fr: r, fc: c, tr: r + yon, tc: c });
+                            // İleri 2
+                            if (r === baslangicSatiri && !t[r + 2 * yon][c]) {
+                                hamleler.push({ fr: r, fc: c, tr: r + 2 * yon, tc: c });
+                            }
+                        }
+                        // Çapraz yeme
+                        for (let dc of [-1, 1]) {
+                            if (r + yon >= 0 && r + yon < 8 && c + dc >= 0 && c + dc < 8) {
+                                const hedef = t[r + yon][c + dc];
+                                if (hedef && tasRengi(hedef) !== renk) {
+                                    hamleler.push({ fr: r, fc: c, tr: r + yon, tc: c + dc });
+                                }
+                            }
+                        }
+                    } else if (tip === 'n') {
+                        const atHamleleri = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
