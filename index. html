@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Satranç Botu</title>
+    <!-- Satranç Tahtası ve Kuralları İçin Gerekli Kütüphaneler -->
+    <link rel="stylesheet" href="https://unpkg.com">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #2c3e50;
+            color: white;
+            margin-top: 30px;
+        }
+        #myBoard {
+            width: 400px;
+            max-width: 90vw;
+            margin-bottom: 20px;
+        }
+        .bilgi {
+            background: #34495e;
+            padding: 15px 25px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        button {
+            margin-top: 10px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:hover { background-color: #2ecc71; }
+    </style>
+</head>
+<body>
+
+    <h2>Web Satranç Botu</h2>
+    <div id="myBoard"></div>
+    
+    <div class="bilgi">
+        <div id="durum">Sıra sizde (Beyaz)</div>
+        <button onclick="oyunuSifirla()">Yeni Oyun</button>
+    </div>
+
+    <!-- jQuery, Chess.js ve Chessboard.js -->
+    <script src="https://jquery.com"></script>
+    <script src="https://cloudflare.com"></script>
+    <script src="https://unpkg.com"></script>
+
+    <script>
+        var board = null;
+        var game = new Chess();
+        var $durum = $('#durum');
+
+        // Taş Puan Değerleri
+        var tasDegerleri = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+        // Tahta Değerlendirme Fonksiyonu
+        function tahtayiDegerlendir(oyun) {
+            if (oyun.in_checkmate()) {
+                return oyun.turn() === 'w' ? -99999 : 99999;
+            }
+            if (oyun.in_draw() || oyun.in_stalemate()) return 0;
+
+            var skor = 0;
+            var tahta = oyun.board();
+            for (var i = 0; i < 8; i++) {
+                for (var j = 0; j < 8; j++) {
+                    var tas = tahta[i][j];
+                    if (tas) {
+                        var deger = tasDegerleri[tas.type];
+                        skor += (tas.color === 'w' ? deger : -deger);
+                    }
+                }
+            }
+            return skor;
+        }
+
+        // Alfa-Beta Budamalı Minimax Algoritması
+        function minimax(oyun, derinlik, alfa, beta, maksimizeEden) {
+            if (derinlik === 0 || oyun.game_over()) {
+                return tahtayiDegerlendir(oyun);
+            }
+
+            var hamleler = oyun.moves();
+            if (maksimizeEden) {
+                var maxDeger = -Infinity;
+                for (var i = 0; i < hamleler.length; i++) {
+                    oyun.move(hamleler[i]);
+                    var deger = minimax(oyun, derinlik - 1, alfa, beta, false);
+                    oyun.undo();
+                    maxDeger = Math.max(maxDeger, deger);
+                    alfa = Math.max(alfa, deger);
+                    if (beta <= alfa) break;
+                }
+                return maxDeger;
+            } else {
+                var minDeger = Infinity;
+                for (var i = 0; i < hamleler.length; i++) {
+                    oyun.move(hamleler[i]);
+                    var deger = minimax(oyun, derinlik - 1, alfa, beta, true);
+                    oyun.undo();
+                    minDeger = Math.min(minDeger, deger);
+                    beta = Math.min(beta, deger);
+                    if (beta <= alfa) break;
+                }
+                return minDeger;
+            }
+        }
+
+        // Botun En İyi Hamleyi Seçmesi (Derinlik = 3)
+        function botHamlesiYap() {
+            if (game.game_over()) return;
+
+            var hamleler = game.moves();
+            var enIyiHamle = null;
+            var enIyiDeger = Infinity;
+
+            for (var i = 0; i < hamleler.length; i++) {
+                game.move(hamleler[i]);
+                var deger = minimax(game, 2, -Infinity, Infinity, true);
+                game.undo();
+                if (deger < enIyiDeger) {
+                    enIyiDeger = deger;
+                    enIyiHamle = hamleler[i];
+                }
+            }
+
+            game.move(enIyiHamle);
+            board.position(game.fen());
+            durumuGuncelle();
+        }
+
+        function onDragStart(source, piece) {
+            if (game.game_over() || piece.search(/^b/) !== -1) return false;
+        }
+
+        function onDrop(source, target) {
+            var move = game.move({
+                from: source,
+                to: target,
+                promotion: 'q' // Piyon son sıraya ulaşırsa otomatik Vezir olur
+            });
+
+            if (move === null) return 'snapback';
+
+            durumuGuncelle();
+            $durum.text("Bot düşünüyor...");
+            window.setTimeout(botHamlesiYap, 250);
+        }
+
+        function onSnapEnd() {
+            board.position(game.fen());
+        }
+
+        function durumuGuncelle() {
+            var durumMetni = '';
+            var sira = game.turn() === 'w' ? 'Beyaz (Siz)' : 'Siyah (Bot)';
+
+            if (game.in_checkmate()) {
+                durumMetni = 'Oyun Bitti! Şah Mat - Kazanan: ' + (game.turn() === 'w' ? 'Bot' : 'Siz');
+            } else if (game.in_draw()) {
+                durumMetni = 'Oyun Berabere Bitti!';
+            } else {
+                durumMetni = 'Sıra: ' + sira;
+                if (game.in_check()) durumMetni += ' (ŞAH!)';
+            }
+            $durum.text(durumMetni);
+        }
+
+        function oyunuSifirla() {
+            game.reset();
+            board.start();
+            durumuGuncelle();
+        }
+
+        var config = {
+            draggable: true,
+            position: 'start',
+            pieceTheme: 'https://chessboardjs.com{piece}.png',
+            onDragStart: onDragStart,
+            onDrop: onDrop,
+            onSnapEnd: onSnapEnd
+        };
+        board = Chessboard('myBoard', config);
+        durumuGuncelle();
+    </script>
+</body>
+</html>
